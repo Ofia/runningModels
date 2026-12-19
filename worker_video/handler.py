@@ -3,7 +3,13 @@ import io
 import os
 import tempfile
 
-import runpod
+# RunPod's "Cached model" feature puts HF repos here; use it if present, else download normally.
+# Must be set before importing diffusers/huggingface_hub.
+_RUNPOD_HF_CACHE = "/runpod-volume/huggingface-cache/hub"
+if os.path.isdir(_RUNPOD_HF_CACHE):
+    os.environ["HF_HUB_CACHE"] = _RUNPOD_HF_CACHE
+
+import runpod  # noqa: E402
 import torch
 from diffusers import LTX2ImageToVideoPipeline
 from diffusers.pipelines.ltx2.utils import DEFAULT_NEGATIVE_PROMPT, DISTILLED_SIGMA_VALUES
