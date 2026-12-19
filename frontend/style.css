@@ -71,7 +71,8 @@ body {
   margin-bottom: 1rem;
 }
 
-#gallery img {
+#gallery img,
+#gallery video {
   width: 100%;
   border-radius: 8px;
 }

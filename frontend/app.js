@@ -11,6 +11,7 @@ const gallery = document.getElementById('gallery');
 const generateForm = document.getElementById('generate-form');
 const promptInput = document.getElementById('prompt-input');
 const statusEl = document.getElementById('status');
+const modeSelect = document.getElementById('mode-select');
 
 let currentSlug = null;
 
@@ -41,9 +42,14 @@ async function selectModel(slug) {
 }
 
 function addGalleryImage(slug, filename) {
-  const img = document.createElement('img');
-  img.src = `/data/models/${slug}/generations/${filename}`;
-  gallery.appendChild(img);
+  const isVideo = filename.endsWith('.mp4');
+  const el = document.createElement(isVideo ? 'video' : 'img');
+  el.src = `/data/models/${slug}/generations/${filename}`;
+  if (isVideo) {
+    el.controls = true;
+    el.loop = true;
+  }
+  gallery.appendChild(el);
 }
 
 newModelBtn.addEventListener('click', () => newModelDialog.showModal());
@@ -78,9 +84,12 @@ generateForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!currentSlug) return;
   const prompt = promptInput.value;
-  statusEl.textContent = 'Generating... (cold start can take a minute or two)';
+  const isVideo = modeSelect.value === 'video';
+  statusEl.textContent = isVideo
+    ? 'Generating video... (scene still + animation, several minutes)'
+    : 'Generating... (cold start can take a minute or two)';
 
-  const resp = await fetch(`/models/${currentSlug}/generate`, {
+  const resp = await fetch(`/models/${currentSlug}/${isVideo ? 'generate-video' : 'generate'}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ prompt }),

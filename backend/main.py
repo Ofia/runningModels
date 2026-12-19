@@ -11,7 +11,7 @@ from fastapi import FastAPI, HTTPException  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
-from runpod_client import generate_image  # noqa: E402  (reads env vars at import time)
+from runpod_client import generate_image, generate_video  # noqa: E402  (reads env vars at import time)
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT_DIR / "data" / "models"
@@ -73,7 +73,9 @@ def get_model(slug: str):
         raise HTTPException(404, "Model not found")
 
     meta = json.loads(meta_path.read_text())
-    generations = sorted(p.name for p in (model_dir / "generations").glob("*.png"))
+    generations = sorted(
+        p.name for p in (model_dir / "generations").iterdir() if p.suffix in (".png", ".mp4")
+    )
     return {**meta, "generations": generations}
 
 
@@ -87,6 +89,22 @@ def generate(slug: str, req: GenerateRequest):
     image_bytes = generate_image(req.prompt, reference_paths=[str(reference_path)])
     filename = f"{int(time.time() * 1000)}.png"
     (model_dir / "generations" / filename).write_bytes(image_bytes)
+    return {"filename": filename}
+
+
+@app.post("/models/{slug}/generate-video")
+def generate_video_clip(slug: str, req: GenerateRequest):
+    model_dir = DATA_DIR / slug
+    reference_path = model_dir / "reference.png"
+    if not reference_path.exists():
+        raise HTTPException(404, "Model not found")
+
+    # Step 1: FLUX places the identity in the new scene (keeps the look consistent).
+    # Step 2: Wan animates that still into a clip.
+    still = generate_image(req.prompt, reference_paths=[str(reference_path)])
+    video_bytes = generate_video(req.prompt, still)
+    filename = f"{int(time.time() * 1000)}.mp4"
+    (model_dir / "generations" / filename).write_bytes(video_bytes)
     return {"filename": filename}
 
 

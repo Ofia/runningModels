@@ -6,33 +6,49 @@ import requests
 
 RUNPOD_API_KEY = os.environ["RUNPOD_API_KEY"]
 RUNPOD_ENDPOINT_ID = os.environ["RUNPOD_ENDPOINT_ID"]
-BASE_URL = f"https://api.runpod.ai/v2/{RUNPOD_ENDPOINT_ID}"
+RUNPOD_VIDEO_ENDPOINT_ID = os.environ.get("RUNPOD_VIDEO_ENDPOINT_ID")
 HEADERS = {"Authorization": f"Bearer {RUNPOD_API_KEY}"}
 
 # ponytail: plain poll loop, cold starts can take minutes so runsync's own
 # timeout isn't long enough — upgrade to webhooks if this ever feels slow.
 POLL_INTERVAL_SECONDS = 2
-JOB_TIMEOUT_SECONDS = 300
+IMAGE_TIMEOUT_SECONDS = 300
+VIDEO_TIMEOUT_SECONDS = 1800  # 14B video model: cold start + several minutes per clip
 
 
-def generate_image(prompt: str, reference_paths: list[str] | None = None) -> bytes:
-    payload = {"input": {"prompt": prompt}}
-    if reference_paths:
-        payload["input"]["reference_images"] = [
-            base64.b64encode(open(p, "rb").read()).decode("utf-8")
-            for p in reference_paths
-        ]
+def _b64_file(path: str) -> str:
+    with open(path, "rb") as f:
+        return base64.b64encode(f.read()).decode("utf-8")
 
-    job = requests.post(f"{BASE_URL}/run", headers=HEADERS, json=payload, timeout=30).json()
+
+def _run_job(endpoint_id: str, job_input: dict, timeout: int) -> dict:
+    base_url = f"https://api.runpod.ai/v2/{endpoint_id}"
+    job = requests.post(f"{base_url}/run", headers=HEADERS, json={"input": job_input}, timeout=30).json()
     job_id = job["id"]
 
-    deadline = time.monotonic() + JOB_TIMEOUT_SECONDS
+    deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        status = requests.get(f"{BASE_URL}/status/{job_id}", headers=HEADERS, timeout=30).json()
+        status = requests.get(f"{base_url}/status/{job_id}", headers=HEADERS, timeout=30).json()
         if status["status"] == "COMPLETED":
-            return base64.b64decode(status["output"]["image_base64"])
+            return status["output"]
         if status["status"] in ("FAILED", "CANCELLED", "TIMED_OUT"):
             raise RuntimeError(f"RunPod job {status['status']}: {status.get('error')}")
         time.sleep(POLL_INTERVAL_SECONDS)
 
-    raise TimeoutError(f"RunPod job did not finish within {JOB_TIMEOUT_SECONDS}s")
+    raise TimeoutError(f"RunPod job did not finish within {timeout}s")
+
+
+def generate_image(prompt: str, reference_paths: list[str] | None = None) -> bytes:
+    job_input = {"prompt": prompt}
+    if reference_paths:
+        job_input["reference_images"] = [_b64_file(p) for p in reference_paths]
+    output = _run_job(RUNPOD_ENDPOINT_ID, job_input, IMAGE_TIMEOUT_SECONDS)
+    return base64.b64decode(output["image_base64"])
+
+
+def generate_video(prompt: str, image_bytes: bytes) -> bytes:
+    if not RUNPOD_VIDEO_ENDPOINT_ID:
+        raise RuntimeError("RUNPOD_VIDEO_ENDPOINT_ID is not set in .env")
+    job_input = {"prompt": prompt, "image": base64.b64encode(image_bytes).decode("utf-8")}
+    output = _run_job(RUNPOD_VIDEO_ENDPOINT_ID, job_input, VIDEO_TIMEOUT_SECONDS)
+    return base64.b64decode(output["video_base64"])

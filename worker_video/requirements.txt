@@ -1,0 +1,9 @@
+torch>=2.7.0
+# LTX-2.5 support isn't in a diffusers release yet (per model card) — install from main.
+diffusers @ git+https://github.com/huggingface/diffusers
+transformers
+accelerate
+sentencepiece
+av
+pillow
+runpod>=1.7.0
