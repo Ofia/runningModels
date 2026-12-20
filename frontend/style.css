@@ -61,7 +61,17 @@ body {
   max-height: 240px;
   border-radius: 8px;
   display: block;
+}
+
+#reference-card {
   margin-bottom: 1rem;
+  align-items: flex-start;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
 }
 
 #gallery {

@@ -43,14 +43,74 @@ async function selectModel(slug) {
 
 function addGalleryImage(slug, filename) {
   const isVideo = filename.endsWith('.mp4');
+  const card = document.createElement('div');
+  card.className = 'card';
   const el = document.createElement(isVideo ? 'video' : 'img');
   el.src = `/data/models/${slug}/generations/${filename}`;
+  card.appendChild(el);
   if (isVideo) {
     el.controls = true;
     el.loop = true;
+  } else {
+    card.appendChild(button('Animate', () => animate(filename)));
+    card.appendChild(button('Use as reference', () => setReference(filename)));
   }
-  gallery.appendChild(el);
+  gallery.appendChild(card);
 }
+
+function button(label, onClick) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = label;
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+// POST JSON; shows errors in the status line. Returns parsed body or null.
+async function postJson(url, body, pendingText) {
+  statusEl.textContent = pendingText;
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!resp.ok) {
+    statusEl.textContent = 'Failed: ' + (await resp.text());
+    return null;
+  }
+  statusEl.textContent = '';
+  return resp.json();
+}
+
+async function animate(filename) {
+  const prompt = window.prompt('Describe the motion (longer, detailed prompts work best):');
+  if (!prompt) return;
+  const slug = currentSlug;
+  const result = await postJson(
+    `/models/${slug}/animate`,
+    { filename, prompt },
+    'Animating... (several minutes; first run after idle is slower)',
+  );
+  if (result && slug === currentSlug) addGalleryImage(slug, result.filename);
+}
+
+async function setReference(filename) {
+  if (!confirm('Replace the base image with this one?')) return;
+  if (await postJson(`/models/${currentSlug}/reference`, { filename }, 'Updating reference...')) {
+    referenceImg.src = `/data/models/${currentSlug}/reference.png?t=${Date.now()}`;
+  }
+}
+
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.split(',')[1]); // strip "data:...;base64,"
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+document.getElementById('animate-reference-btn').addEventListener('click', () => animate('reference.png'));
 
 newModelBtn.addEventListener('click', () => newModelDialog.showModal());
 cancelNewModel.addEventListener('click', () => newModelDialog.close());
@@ -59,22 +119,21 @@ newModelForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   const name = document.getElementById('new-model-name').value;
   const prompt = document.getElementById('new-model-prompt').value;
-  newModelDialog.close();
-  statusEl.textContent = 'Creating reference image... (cold start can take a minute or two)';
-
-  const resp = await fetch('/models', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name, prompt }),
-  });
-
-  if (!resp.ok) {
-    statusEl.textContent = 'Failed to create model: ' + (await resp.text());
+  const file = document.getElementById('new-model-file').files[0];
+  if (!prompt && !file) {
+    alert('Give a prompt or upload an image.');
     return;
   }
+  newModelDialog.close();
 
-  statusEl.textContent = '';
-  const model = await resp.json();
+  const body = { name, prompt };
+  if (file) body.image_base64 = await fileToBase64(file);
+  const model = await postJson(
+    '/models',
+    body,
+    file ? 'Saving...' : 'Creating reference image... (cold start can take a minute or two)',
+  );
+  if (!model) return;
   newModelForm.reset();
   await loadModels();
   selectModel(model.slug);
@@ -85,24 +144,16 @@ generateForm.addEventListener('submit', async (e) => {
   if (!currentSlug) return;
   const prompt = promptInput.value;
   const isVideo = modeSelect.value === 'video';
-  statusEl.textContent = isVideo
-    ? 'Generating video... (scene still + animation, several minutes)'
-    : 'Generating... (cold start can take a minute or two)';
-
-  const resp = await fetch(`/models/${currentSlug}/${isVideo ? 'generate-video' : 'generate'}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prompt }),
-  });
-
-  if (!resp.ok) {
-    statusEl.textContent = 'Failed to generate: ' + (await resp.text());
-    return;
-  }
-
-  statusEl.textContent = '';
-  const { filename } = await resp.json();
-  addGalleryImage(currentSlug, filename);
+  const slug = currentSlug;
+  const result = await postJson(
+    `/models/${slug}/${isVideo ? 'generate-video' : 'generate'}`,
+    { prompt },
+    isVideo
+      ? 'Generating video... (scene still + animation, several minutes)'
+      : 'Generating... (cold start can take a minute or two)',
+  );
+  if (!result) return;
+  if (slug === currentSlug) addGalleryImage(slug, result.filename);
   promptInput.value = '';
 });
 

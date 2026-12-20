@@ -1,3 +1,4 @@
+import base64
 import json
 import re
 import time
@@ -23,11 +24,21 @@ app.mount("/data", StaticFiles(directory=ROOT_DIR / "data"), name="data")
 
 class CreateModelRequest(BaseModel):
     name: str
-    prompt: str
+    prompt: str = ""
+    image_base64: str | None = None  # uploaded base image; if absent, FLUX generates one from prompt
 
 
 class GenerateRequest(BaseModel):
     prompt: str
+
+
+class AnimateRequest(BaseModel):
+    filename: str  # "reference.png" or a file in generations/
+    prompt: str
+
+
+class SetReferenceRequest(BaseModel):
+    filename: str  # file in generations/
 
 
 def slugify(name: str) -> str:
@@ -35,6 +46,17 @@ def slugify(name: str) -> str:
     if not slug:
         raise HTTPException(400, "Invalid name")
     return slug
+
+
+def image_path(slug: str, filename: str) -> Path:
+    # Only bare filenames: blocks "../" path tricks.
+    if Path(filename).name != filename:
+        raise HTTPException(400, "Invalid filename")
+    model_dir = DATA_DIR / slug
+    path = model_dir / filename if filename == "reference.png" else model_dir / "generations" / filename
+    if path.suffix != ".png" or not path.exists():
+        raise HTTPException(404, "Image not found")
+    return path
 
 
 @app.get("/models")
@@ -54,7 +76,13 @@ def create_model(req: CreateModelRequest):
     if model_dir.exists():
         raise HTTPException(409, f"Model '{slug}' already exists")
 
-    image_bytes = generate_image(req.prompt)
+    if req.image_base64:
+        # ponytail: saved as reference.png whatever the format; PIL and browsers sniff it.
+        image_bytes = base64.b64decode(req.image_base64)
+    elif req.prompt:
+        image_bytes = generate_image(req.prompt)
+    else:
+        raise HTTPException(400, "Give a prompt or an image")
 
     model_dir.mkdir(parents=True)
     (model_dir / "generations").mkdir()
@@ -100,12 +128,29 @@ def generate_video_clip(slug: str, req: GenerateRequest):
         raise HTTPException(404, "Model not found")
 
     # Step 1: FLUX places the identity in the new scene (keeps the look consistent).
-    # Step 2: Wan animates that still into a clip.
+    # Step 2: LTX animates that still into a clip.
     still = generate_image(req.prompt, reference_paths=[str(reference_path)])
     video_bytes = generate_video(req.prompt, still)
     filename = f"{int(time.time() * 1000)}.mp4"
     (model_dir / "generations" / filename).write_bytes(video_bytes)
     return {"filename": filename}
+
+
+@app.post("/models/{slug}/animate")
+def animate(slug: str, req: AnimateRequest):
+    # Animate an existing image as-is (no FLUX step).
+    video_bytes = generate_video(req.prompt, image_path(slug, req.filename).read_bytes())
+    filename = f"{int(time.time() * 1000)}.mp4"
+    (DATA_DIR / slug / "generations" / filename).write_bytes(video_bytes)
+    return {"filename": filename}
+
+
+@app.post("/models/{slug}/reference")
+def set_reference(slug: str, req: SetReferenceRequest):
+    if req.filename == "reference.png":
+        raise HTTPException(400, "Already the reference")
+    (DATA_DIR / slug / "reference.png").write_bytes(image_path(slug, req.filename).read_bytes())
+    return {"ok": True}
 
 
 # Mounted last so the API routes above take priority over the SPA catch-all.
