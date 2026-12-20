@@ -5,7 +5,7 @@ WORKDIR /app
 # Build context is the repo root (RunPod GitHub build), so paths include worker_video/.
 COPY worker_video/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt \
-    && pip uninstall -y torchvision torchaudio
+    && pip uninstall -y torchaudio
 
 COPY worker_video/handler.py .
 
