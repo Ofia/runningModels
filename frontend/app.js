@@ -82,17 +82,76 @@ async function postJson(url, body, pendingText) {
   return resp.json();
 }
 
-async function animate(filename) {
-  const prompt = window.prompt('Describe the motion (longer, detailed prompts work best):');
-  if (!prompt) return;
+// --- Animate dialog ---
+const animateDialog = document.getElementById('animate-dialog');
+const animateForm = document.getElementById('animate-form');
+const animateIdea = document.getElementById('animate-idea');
+const animatePrompt = document.getElementById('animate-prompt');
+const animateSeconds = document.getElementById('animate-seconds');
+const animateFps = document.getElementById('animate-fps');
+let animateFilename = null;
+
+// One row of radio "chips" per option group (native radios: no state to track).
+for (const group of PROMPT_OPTIONS) {
+  const fieldset = document.createElement('fieldset');
+  fieldset.innerHTML = `<legend>${group.label}</legend>`;
+  group.choices.forEach(([label, sentence], i) => {
+    const chip = document.createElement('label');
+    chip.className = 'chip';
+    const radio = document.createElement('input');
+    radio.type = 'radio';
+    radio.name = group.key;
+    radio.value = sentence;
+    radio.checked = i === 0;
+    chip.append(radio, label);
+    fieldset.appendChild(chip);
+  });
+  document.getElementById('animate-options').appendChild(fieldset);
+}
+
+function buildPrompt() {
+  let idea = animateIdea.value.trim();
+  if (idea && !/[.!?]$/.test(idea)) idea += '.';
+  idea = idea.charAt(0).toUpperCase() + idea.slice(1);
+  const chosen = PROMPT_OPTIONS.map((g) => animateForm.elements[g.key].value).filter(Boolean);
+  animatePrompt.value = [idea, ...chosen, IDENTITY_SENTENCE].filter(Boolean).join(' ');
+}
+
+// Any change except typing in the final prompt itself rebuilds it.
+animateForm.addEventListener('input', (e) => {
+  if (e.target === animateSeconds) document.getElementById('animate-seconds-out').value = animateSeconds.value;
+  if (e.target !== animatePrompt) buildPrompt();
+});
+
+function animate(filename) {
+  animateFilename = filename;
+  document.getElementById('animate-preview').src =
+    filename === 'reference.png'
+      ? `/data/models/${currentSlug}/reference.png?t=${Date.now()}`
+      : `/data/models/${currentSlug}/generations/${filename}`;
+  buildPrompt();
+  animateDialog.showModal();
+  animateIdea.focus();
+}
+
+document.getElementById('cancel-animate').addEventListener('click', () => animateDialog.close());
+
+animateForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  animateDialog.close();
   const slug = currentSlug;
   const result = await postJson(
     `/models/${slug}/animate`,
-    { filename, prompt },
-    'Animating... (several minutes; first run after idle is slower)',
+    {
+      filename: animateFilename,
+      prompt: animatePrompt.value,
+      seconds: Number(animateSeconds.value),
+      fps: Number(animateFps.value),
+    },
+    'Animating... (a few minutes; first run after idle is slower)',
   );
   if (result && slug === currentSlug) addGalleryImage(slug, result.filename);
-}
+});
 
 async function setReference(filename) {
   if (!confirm('Replace the base image with this one?')) return;

@@ -38,6 +38,7 @@ def handler(job):
     data = job["input"]
     image = Image.open(io.BytesIO(base64.b64decode(data["image"]))).convert("RGB")
     width, height = _size_for(image)
+    fps = int(data.get("fps", FPS))
 
     # Distilled recipe: explicit sigma schedule, all guidance off (per the model card).
     video, audio = pipe(
@@ -47,7 +48,7 @@ def handler(job):
         width=width,
         height=height,
         num_frames=data.get("num_frames", 241),  # must be 8k+1; 241 @ 24fps = 10s
-        frame_rate=float(FPS),
+        frame_rate=float(fps),
         sigmas=DISTILLED_SIGMA_VALUES,
         guidance_scale=1.0,
         audio_guidance_scale=1.0,
@@ -62,7 +63,7 @@ def handler(job):
     path = os.path.join(tempfile.mkdtemp(), "out.mp4")
     encode_video(
         video[0],
-        fps=FPS,
+        fps=fps,
         output_path=path,
         audio=audio[0].float().cpu(),
         audio_sample_rate=pipe.vocoder.config.output_sampling_rate,

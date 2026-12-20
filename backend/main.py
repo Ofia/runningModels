@@ -3,6 +3,7 @@ import json
 import re
 import time
 from pathlib import Path
+from typing import Literal
 
 from dotenv import load_dotenv
 
@@ -10,7 +11,7 @@ load_dotenv()
 
 from fastapi import FastAPI, HTTPException  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
-from pydantic import BaseModel  # noqa: E402
+from pydantic import BaseModel, Field  # noqa: E402
 
 from runpod_client import generate_image, generate_video  # noqa: E402  (reads env vars at import time)
 
@@ -35,6 +36,8 @@ class GenerateRequest(BaseModel):
 class AnimateRequest(BaseModel):
     filename: str  # "reference.png" or a file in generations/
     prompt: str
+    seconds: float = Field(10, ge=1, le=10)
+    fps: Literal[24, 30] = 24
 
 
 class SetReferenceRequest(BaseModel):
@@ -139,7 +142,10 @@ def generate_video_clip(slug: str, req: GenerateRequest):
 @app.post("/models/{slug}/animate")
 def animate(slug: str, req: AnimateRequest):
     # Animate an existing image as-is (no FLUX step).
-    video_bytes = generate_video(req.prompt, image_path(slug, req.filename).read_bytes())
+    num_frames = round(req.seconds * req.fps / 8) * 8 + 1  # LTX needs 8k+1 frames
+    video_bytes = generate_video(
+        req.prompt, image_path(slug, req.filename).read_bytes(), num_frames=num_frames, fps=req.fps
+    )
     filename = f"{int(time.time() * 1000)}.mp4"
     (DATA_DIR / slug / "generations" / filename).write_bytes(video_bytes)
     return {"filename": filename}

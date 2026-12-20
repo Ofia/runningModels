@@ -13,7 +13,7 @@ HEADERS = {"Authorization": f"Bearer {RUNPOD_API_KEY}"}
 # timeout isn't long enough — upgrade to webhooks if this ever feels slow.
 POLL_INTERVAL_SECONDS = 2
 IMAGE_TIMEOUT_SECONDS = 300
-VIDEO_TIMEOUT_SECONDS = 1800  # 14B video model: cold start + several minutes per clip
+VIDEO_TIMEOUT_SECONDS = 1800  # LTX-2.5: cold start + several minutes per clip
 
 
 def _b64_file(path: str) -> str:
@@ -46,9 +46,13 @@ def generate_image(prompt: str, reference_paths: list[str] | None = None) -> byt
     return base64.b64decode(output["image_base64"])
 
 
-def generate_video(prompt: str, image_bytes: bytes) -> bytes:
+def generate_video(prompt: str, image_bytes: bytes, num_frames: int | None = None, fps: int | None = None) -> bytes:
     if not RUNPOD_VIDEO_ENDPOINT_ID:
         raise RuntimeError("RUNPOD_VIDEO_ENDPOINT_ID is not set in .env")
     job_input = {"prompt": prompt, "image": base64.b64encode(image_bytes).decode("utf-8")}
+    if num_frames:
+        job_input["num_frames"] = num_frames
+    if fps:
+        job_input["fps"] = fps
     output = _run_job(RUNPOD_VIDEO_ENDPOINT_ID, job_input, VIDEO_TIMEOUT_SECONDS)
     return base64.b64decode(output["video_base64"])

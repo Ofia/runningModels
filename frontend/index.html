@@ -43,6 +43,36 @@
     </form>
   </dialog>
 
+  <dialog id="animate-dialog">
+    <form id="animate-form">
+      <div class="animate-layout">
+        <img id="animate-preview" alt="image to animate">
+        <div class="animate-controls">
+          <label>What happens?
+            <textarea id="animate-idea" rows="2" placeholder="e.g. she dances and spins around" required></textarea>
+          </label>
+          <div class="row">
+            <label>Length: <output id="animate-seconds-out">10</output>s
+              <input id="animate-seconds" type="range" min="2" max="10" step="1" value="10">
+            </label>
+            <label>FPS
+              <select id="animate-fps"><option>24</option><option>30</option></select>
+            </label>
+          </div>
+          <div id="animate-options"></div>
+          <label>Final prompt (editable; changing an option rewrites it)
+            <textarea id="animate-prompt" rows="6"></textarea>
+          </label>
+        </div>
+      </div>
+      <menu>
+        <button type="button" id="cancel-animate">Cancel</button>
+        <button type="submit">Generate video</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <script src="prompt_options.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
