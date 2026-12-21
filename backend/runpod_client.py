@@ -23,7 +23,10 @@ def _b64_file(path: str) -> str:
 
 def _run_job(endpoint_id: str, job_input: dict, timeout: int) -> dict:
     base_url = f"https://api.runpod.ai/v2/{endpoint_id}"
-    job = requests.post(f"{base_url}/run", headers=HEADERS, json={"input": job_input}, timeout=30).json()
+    resp = requests.post(f"{base_url}/run", headers=HEADERS, json={"input": job_input}, timeout=30)
+    job = resp.json()
+    if "id" not in job:
+        raise RuntimeError(f"RunPod /run rejected job ({resp.status_code}): {job}")
     job_id = job["id"]
 
     deadline = time.monotonic() + timeout
